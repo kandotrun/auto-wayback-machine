@@ -57,3 +57,15 @@ test("pattern matching and tracking switches retain their semantics", () => {
     ...settings, excludePatterns: ["/private"],
   }), null);
 });
+test("host checks cover local names and absolute DNS names", () => {
+  for (const host of ["localhost.", "app.localhost", "desk.local.", "169.254.23.4", "0.0.0.0"]) {
+    assert.equal(shouldSkip(new URL("http://" + host), settings), "private-host", host);
+  }
+  const custom = { ...settings, excludeHosts: ["private.example", "*.internal.example."] };
+  for (const host of ["private.example.", "a.private.example.", "x.internal.example"]) {
+    assert.equal(shouldSkip(new URL("https://" + host), custom), "excluded-host", host);
+  }
+  for (const host of ["notprivate.example.", "notlocalhost", "169.253.1.1"]) {
+    assert.equal(shouldSkip(new URL("https://" + host), custom), null, host);
+  }
+});

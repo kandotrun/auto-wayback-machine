@@ -7,8 +7,16 @@ const TRACKING_PARAMS = new Set([
   "fbclid", "gclid", "dclid", "msclkid", "mc_eid", "igshid", "_ga",
 ]);
 
+// A final dot marks an absolute DNS name. Compare it like the same name
+// without the dot, but leave the URL itself intact for archiving.
+function hostKey(host) {
+  return host.toLowerCase().replace(/\.$/, "");
+}
+
 export function isPrivateHost(host) {
-  if (host === "localhost" || host.endsWith(".local")) return true;
+  host = hostKey(host);
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return true;
+  if (host === "0.0.0.0" || host.startsWith("169.254.")) return true;
   if (/^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host)) return true;
   const m = host.match(/^172\.(\d+)\./);
   if (m && +m[1] >= 16 && +m[1] <= 31) return true;
@@ -17,8 +25,9 @@ export function isPrivateHost(host) {
 }
 
 export function hostExcluded(host, list) {
+  host = hostKey(host);
   return list.some((raw) => {
-    const p = raw.trim().toLowerCase();
+    const p = hostKey(raw.trim());
     if (!p) return false;
     if (p.startsWith("*.")) return host === p.slice(2) || host.endsWith(p.slice(1));
     return host === p || host.endsWith("." + p);
@@ -42,7 +51,7 @@ export function normalise(rawUrl, settings) {
 }
 
 export function shouldSkip(u, settings) {
-  const host = u.hostname.toLowerCase();
+  const host = u.hostname;
   if (isPrivateHost(host)) return "private-host";
   if (hostExcluded(host, settings.excludeHosts)) return "excluded-host";
   if (settings.excludePatterns.some((p) => p && u.href.includes(p))) return "excluded-pattern";
