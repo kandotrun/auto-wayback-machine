@@ -66,4 +66,10 @@ test("settings defaults, AI endpoint permission denial/grant and persisted opt-i
   await $("save").click();
   assert.equal(state.settings.aiCheckMode, "off");
   assert.equal(origins.length, 2);
+
+  for (const [input, expected] of [["", 24], ["0", 0], ["0.5", 0.5], ["900", 720]]) {
+    $("dedupeHours").value = input;
+    await $("save").click();
+    assert.equal(state.settings.dedupeHours, expected, "dedupe hours: " + input);
+  }
 });
