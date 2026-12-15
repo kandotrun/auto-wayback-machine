@@ -41,12 +41,15 @@ $("save").addEventListener("click", async () => {
       return;
     }
   }
+  const hours = $("dedupeHours").value.toString().trim();
   const settings = {
     aiCheckMode, aiCheckEndpoint, aiCheckModel,
     captureOutlinks: $("captureOutlinks").checked,
     outlinksSameDomainOnly: $("outlinksSameDomainOnly").checked,
     outlinksMaxPerPage: outlinksLimit($("outlinksMaxPerPage").value),
-    dedupeHours: Math.max(0, Number($("dedupeHours").value) || 0),
+    dedupeHours: hours && Number.isFinite(Number(hours))
+      ? Math.min(720, Math.max(0, Number(hours)))
+      : DEFAULT_SETTINGS.dedupeHours,
     minIntervalSec: Math.min(120, Math.max(4, Number($("minIntervalSec").value) || 8)),
     stripTracking: $("stripTracking").checked,
     skipSensitiveQuery: $("skipSensitiveQuery").checked,
@@ -54,6 +57,9 @@ $("save").addEventListener("click", async () => {
     excludePatterns: lines($("excludePatterns").value),
   };
   await updateSettings(settings);
+  if ($("dedupeHours").value.toString().trim() === hours) {
+    $("dedupeHours").value = String(settings.dedupeHours);
+  }
   requestProcessing();
   $("saved").textContent = "保存しました";
   setTimeout(() => ($("saved").textContent = ""), 2000);
