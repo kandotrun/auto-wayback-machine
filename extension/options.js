@@ -57,6 +57,9 @@ $("save").addEventListener("click", async () => {
     excludePatterns: lines($("excludePatterns").value),
   };
   await updateSettings(settings);
+  if ($("dedupeHours").value.toString().trim() === hours) {
+    $("dedupeHours").value = String(settings.dedupeHours);
+  }
   requestProcessing();
   $("saved").textContent = "保存しました";
   setTimeout(() => ($("saved").textContent = ""), 2000);
