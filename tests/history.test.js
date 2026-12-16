@@ -34,3 +34,15 @@ test("history pruning keeps newest 5000 entries and strictly less than 30 days",
   assert.equal(result.url4999, now - 4999);
   assert.equal(result.url5000, undefined);
 });
+
+test("the 5000 most recent saves survive even when history starts with the oldest", () => {
+  const now = 40 * 86400_000;
+  const history = Object.fromEntries(
+    Array.from({ length: 5001 }, (_, i) => ["url" + i, now - 5000 + i]),
+  );
+  const kept = pruneMap(history, now);
+  assert.equal(Object.keys(kept).length, 5000);
+  assert.equal(kept.url0, undefined);
+  assert.equal(kept.url1, now - 4999);
+  assert.equal(kept.url5000, now);
+});
