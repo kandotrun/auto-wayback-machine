@@ -73,4 +73,11 @@ test("settings defaults, AI endpoint permission denial/grant and persisted opt-i
     assert.equal(state.settings.dedupeHours, expected, "dedupe hours: " + input);
     assert.equal($("dedupeHours").value, String(expected));
   }
+
+  for (const [input, expected] of [["", 30], ["0", 0], ["12.7", 12], ["999", 500]]) {
+    $("outlinksMaxPerPage").value = input;
+    await $("save").click();
+    assert.equal(state.settings.outlinksMaxPerPage, expected, "outlinks max: " + input);
+    assert.equal($("outlinksMaxPerPage").value, String(expected));
+  }
 });

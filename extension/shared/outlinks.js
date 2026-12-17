@@ -1,7 +1,9 @@
-import { normalise, shouldSkip } from "./url.js";
+import { hostKey, normalise, shouldSkip } from "./url.js";
 import { isDuplicate } from "../background/history.js";
 
 export function outlinksLimit(value) {
+  if (value === null || value === undefined || typeof value === "boolean") return 30;
+  if (typeof value === "string" && value.trim() === "") return 30;
   const n = Number(value);
   return Number.isFinite(n) ? Math.min(500, Math.max(0, Math.floor(n))) : 30;
 }
@@ -14,7 +16,9 @@ export function canCollectOutlinks(sourceUrl, settings) {
 
 // Source host and its descendants only; siblings and parent hosts are not included.
 export function sameHostOrSubdomain(host, sourceHost) {
-  return host === sourceHost || host.endsWith("." + sourceHost);
+  const h = hostKey(host);
+  const s = hostKey(sourceHost);
+  return h === s || h.endsWith("." + s);
 }
 
 export function selectOutlinks(sourceUrl, links, settings, savedMap = {}, queue = [], now = Date.now()) {

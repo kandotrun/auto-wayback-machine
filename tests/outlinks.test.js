@@ -36,5 +36,21 @@ test("page cap is bounded and zero disables additions", () => {
   assert.equal(outlinksLimit(-1), 0);
   assert.equal(outlinksLimit(1000), 500);
   assert.equal(outlinksLimit("bad"), 30);
+  assert.equal(outlinksLimit(""), 30);
+  assert.equal(outlinksLimit("   "), 30);
+  assert.equal(outlinksLimit(null), 30);
+  assert.equal(outlinksLimit(undefined), 30);
+  assert.equal(outlinksLimit("0"), 0);
+  assert.equal(outlinksLimit(0), 0);
   assert.deepEqual(selectOutlinks(source, ["https://example.com/a"], { ...settings, outlinksMaxPerPage: 0 }), []);
+});
+test("same-domain check matches absolute DNS names with trailing dots", () => {
+  assert.deepEqual(
+    selectOutlinks("https://example.com./page", ["https://sub.example.com/a", "https://example.com/b"], settings),
+    ["https://sub.example.com/a", "https://example.com/b"],
+  );
+  assert.deepEqual(
+    selectOutlinks("https://example.com/page", ["https://sub.example.com./a", "https://badexample.com./b"], settings),
+    ["https://sub.example.com./a"],
+  );
 });

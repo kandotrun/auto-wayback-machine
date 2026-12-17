@@ -9,7 +9,7 @@ const TRACKING_PARAMS = new Set([
 
 // A final dot marks an absolute DNS name. Compare it like the same name
 // without the dot, but leave the URL itself intact for archiving.
-function hostKey(host) {
+export function hostKey(host) {
   return host.toLowerCase().replace(/\.$/, "");
 }
 
