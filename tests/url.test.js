@@ -69,3 +69,11 @@ test("host checks cover local names and absolute DNS names", () => {
     assert.equal(shouldSkip(new URL("https://" + host), custom), null, host);
   }
 });
+
+test("signed download links stay local even with encoded query keys", () => {
+  for (const key of ["X-Amz-Signature", "x-goog-signature", "X-Amz-%53ecurity-Token"]) {
+    const url = normalise(`https://example.org/file?${key}=demo`, settings);
+    assert.equal(shouldSkip(url, settings), "sensitive-query");
+    assert.equal(shouldSkip(url, { ...settings, skipSensitiveQuery: false }), null);
+  }
+});
