@@ -2,6 +2,7 @@ const SENSITIVE_PARAMS = [
   "token", "access_token", "refresh_token", "id_token", "session", "sessionid",
   "auth", "password", "passwd", "otp", "code", "api_key", "apikey", "secret",
   "signature", "sig",
+  "x-amz-signature", "x-amz-security-token", "x-goog-signature",
 ];
 const TRACKING_PARAMS = new Set([
   "fbclid", "gclid", "dclid", "msclkid", "mc_eid", "igshid", "_ga",
