@@ -46,3 +46,11 @@ test("the 5000 most recent saves survive even when history starts with the oldes
   assert.equal(kept.url1, now - 4999);
   assert.equal(kept.url5000, now);
 });
+
+test("disabling history deduplication survives a clock rollback", () => {
+  const url = "https://example.org/";
+  const saved = { [url]: 12000 };
+  assert.equal(isDuplicate(url, saved, [], 0, 10000), false);
+  assert.equal(isDuplicate(url, saved, [{ url }], 0, 10000), true);
+  assert.equal(isDuplicate(url, saved, [], 24, 10000), true);
+});

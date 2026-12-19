@@ -1,6 +1,6 @@
 export function isDuplicate(url, savedMap, queue, dedupeHours, now = Date.now()) {
   const last = savedMap[url];
-  if (last && now - last < dedupeHours * 3600_000) return true;
+  if (dedupeHours > 0 && last && now - last < dedupeHours * 3600_000) return true;
   return queue.some((item) => item.url === url);
 }
 
