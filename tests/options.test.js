@@ -13,11 +13,15 @@ test("settings defaults, AI endpoint permission denial/grant and persisted opt-i
   const $ = (id) => document.getElementById(id);
   let state = { settings: { enabled: false, existing: "keep" } };
   let granted = false;
+  let onStorageSet = null;
   const origins = [];
   globalThis.chrome = {
     storage: { local: {
       async get() { return structuredClone(state); },
-      async set(patch) { Object.assign(state, structuredClone(patch)); },
+      async set(patch) {
+        if (onStorageSet) await onStorageSet();
+        Object.assign(state, structuredClone(patch));
+      },
     } },
     permissions: { async request(request) { origins.push(request); return granted; } },
     runtime: { sendMessage() {} },
@@ -87,4 +91,12 @@ test("settings defaults, AI endpoint permission denial/grant and persisted opt-i
     assert.equal(state.settings.minIntervalSec, expected, "min interval: " + input);
     assert.equal($("minIntervalSec").value, String(expected));
   }
+
+  // An in-flight edit (e.g. typing "1e" into a number input, leaving .value === "") must not be overwritten.
+  $("minIntervalSec").value = "";
+  onStorageSet = async () => { $("minIntervalSec").input(); };
+  await $("save").click();
+  onStorageSet = null;
+  assert.equal(state.settings.minIntervalSec, 8);
+  assert.equal($("minIntervalSec").value, "");
 });

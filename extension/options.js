@@ -5,6 +5,10 @@ import { getSettings, updateSettings, setState, requestProcessing } from "./shar
 
 const $ = (id) => document.getElementById(id);
 const lines = (v) => v.split("\n").map((s) => s.trim()).filter(Boolean);
+const fieldEdits = { dedupeHours: 0, minIntervalSec: 0, outlinksMaxPerPage: 0 };
+for (const id of Object.keys(fieldEdits)) {
+  $(id).addEventListener("input", () => { fieldEdits[id]++; });
+}
 
 async function load() {
   const st = await getSettings();
@@ -44,6 +48,7 @@ $("save").addEventListener("click", async () => {
   const hours = $("dedupeHours").value.toString().trim();
   const minInterval = $("minIntervalSec").value.toString().trim();
   const outlinksMax = $("outlinksMaxPerPage").value.toString().trim();
+  const savedEdits = { ...fieldEdits };
   const settings = {
     aiCheckMode, aiCheckEndpoint, aiCheckModel,
     captureOutlinks: $("captureOutlinks").checked,
@@ -61,13 +66,16 @@ $("save").addEventListener("click", async () => {
     excludePatterns: lines($("excludePatterns").value),
   };
   await updateSettings(settings);
-  if ($("dedupeHours").value.toString().trim() === hours) {
+  if (fieldEdits.dedupeHours === savedEdits.dedupeHours
+      && $("dedupeHours").value.toString().trim() === hours) {
     $("dedupeHours").value = String(settings.dedupeHours);
   }
-  if ($("minIntervalSec").value.toString().trim() === minInterval) {
+  if (fieldEdits.minIntervalSec === savedEdits.minIntervalSec
+      && $("minIntervalSec").value.toString().trim() === minInterval) {
     $("minIntervalSec").value = String(settings.minIntervalSec);
   }
-  if ($("outlinksMaxPerPage").value.toString().trim() === outlinksMax) {
+  if (fieldEdits.outlinksMaxPerPage === savedEdits.outlinksMaxPerPage
+      && $("outlinksMaxPerPage").value.toString().trim() === outlinksMax) {
     $("outlinksMaxPerPage").value = String(settings.outlinksMaxPerPage);
   }
   requestProcessing();
