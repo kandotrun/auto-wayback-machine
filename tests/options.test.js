@@ -80,4 +80,11 @@ test("settings defaults, AI endpoint permission denial/grant and persisted opt-i
     assert.equal(state.settings.outlinksMaxPerPage, expected, "outlinks max: " + input);
     assert.equal($("outlinksMaxPerPage").value, String(expected));
   }
+
+  for (const [input, expected] of [["", 8], ["0", 4], ["2", 4], ["15", 15], ["999", 120], ["Infinity", 8]]) {
+    $("minIntervalSec").value = input;
+    await $("save").click();
+    assert.equal(state.settings.minIntervalSec, expected, "min interval: " + input);
+    assert.equal($("minIntervalSec").value, String(expected));
+  }
 });

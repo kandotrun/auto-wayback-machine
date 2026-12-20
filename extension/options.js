@@ -42,6 +42,7 @@ $("save").addEventListener("click", async () => {
     }
   }
   const hours = $("dedupeHours").value.toString().trim();
+  const minInterval = $("minIntervalSec").value.toString().trim();
   const outlinksMax = $("outlinksMaxPerPage").value.toString().trim();
   const settings = {
     aiCheckMode, aiCheckEndpoint, aiCheckModel,
@@ -51,7 +52,9 @@ $("save").addEventListener("click", async () => {
     dedupeHours: hours && Number.isFinite(Number(hours))
       ? Math.min(720, Math.max(0, Number(hours)))
       : DEFAULT_SETTINGS.dedupeHours,
-    minIntervalSec: Math.min(120, Math.max(4, Number($("minIntervalSec").value) || 8)),
+    minIntervalSec: minInterval && Number.isFinite(Number(minInterval))
+      ? Math.min(120, Math.max(4, Number(minInterval)))
+      : DEFAULT_SETTINGS.minIntervalSec,
     stripTracking: $("stripTracking").checked,
     skipSensitiveQuery: $("skipSensitiveQuery").checked,
     excludeHosts: lines($("excludeHosts").value),
@@ -60,6 +63,9 @@ $("save").addEventListener("click", async () => {
   await updateSettings(settings);
   if ($("dedupeHours").value.toString().trim() === hours) {
     $("dedupeHours").value = String(settings.dedupeHours);
+  }
+  if ($("minIntervalSec").value.toString().trim() === minInterval) {
+    $("minIntervalSec").value = String(settings.minIntervalSec);
   }
   if ($("outlinksMaxPerPage").value.toString().trim() === outlinksMax) {
     $("outlinksMaxPerPage").value = String(settings.outlinksMaxPerPage);
