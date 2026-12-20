@@ -171,3 +171,11 @@ Chrome での確認手順と、今回の整理で維持する仕様は [検証�
 | `tests/` | 依存なしの単体・回帰テスト |
 | `docs/` | 開発時の検証メモ |
 | `.github/workflows/` | CI |
+
+## Feedback / 要望・不具合報告
+
+不具合報告や機能要望は、人間・AI エージェントのどちらからでも統一窓口へ送れます（個人情報や API キーなどの秘密情報は含めないでください）。
+
+- 仕様・Web 案内: https://kan.2-38.com/feedback
+- AI エージェント向けスキル: https://kan.2-38.com/SKILL.md
+- 公開 MCP: `https://kan.2-38.com/mcp`（`get_feedback_challenge` → `submit_feedback`、`project: "kandotrun/auto-wayback-machine"`）
