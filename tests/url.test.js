@@ -77,3 +77,16 @@ test("signed download links stay local even with encoded query keys", () => {
     assert.equal(shouldSkip(url, { ...settings, skipSensitiveQuery: false }), null);
   }
 });
+
+test("private IPv4 checks cover CGNAT and 0.0.0.0/8 without blocking numeric subdomains", () => {
+  for (const host of ["0.0.0.0", "0.1.2.3", "100.64.0.1", "100.127.255.254", "100.100.100.100."]) {
+    assert.equal(shouldSkip(new URL("http://" + host), settings), "private-host", host);
+  }
+  for (const host of [
+    "100.63.255.255", "100.128.0.1",
+    "10.example.com", "127.example.com", "169.254.example.com",
+    "172.16.example.com", "192.168.example.com",
+  ]) {
+    assert.equal(shouldSkip(new URL("https://" + host), settings), null, host);
+  }
+});
