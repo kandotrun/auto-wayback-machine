@@ -80,6 +80,17 @@ async function removeItem(item, status, category) {
   });
 }
 
+async function restoreAiAttempt(item, { reset = false } = {}) {
+  await mutateState(({ queue }) => {
+    const pending = queue.find((q) => sameItem(q, item));
+    if (!pending) return;
+    if (reset || !(item.aiTries > 0)) delete pending.aiTries;
+    else pending.aiTries = item.aiTries;
+    delete pending.aiRetryAt;
+    return { queue };
+  });
+}
+
 export function processQueue() {
   if (!processing) {
     processing = drainQueue().finally(() => { processing = null; });
@@ -89,6 +100,7 @@ export function processQueue() {
 
 async function drainQueue() {
   const deferred = new Set();
+  const titleRechecks = new Map();
   try {
     while (true) {
       const state = await getState();
@@ -149,10 +161,26 @@ async function drainQueue() {
         fresh = await getState();
         const pending = fresh.queue.find((q) => sameItem(q, item));
         if (!pending) continue;
-        if ((pending.title || "") !== (item.title || "")) continue;
-        if (!fresh.settings.enabled) break;
-        // A setting change invalidates the decision; re-evaluate before any send.
-        if (aiConfig(checkedSettings) !== aiConfig(fresh.settings)) continue;
+        // A setting change invalidates the decision; reset attempts so the new config runs promptly.
+        if (aiConfig(checkedSettings) !== aiConfig(fresh.settings)) {
+          await restoreAiAttempt(item, { reset: true });
+          if (!fresh.settings.enabled) break;
+          continue;
+        }
+        if (!fresh.settings.enabled) {
+          if (result.status !== "unavailable") await restoreAiAttempt(item);
+          break;
+        }
+        if ((pending.title || "") !== (item.title || "")) {
+          if (result.status !== "unavailable") {
+            const key = `${item.url}\0${item.queuedAt}`;
+            const count = (titleRechecks.get(key) || 0) + 1;
+            titleRechecks.set(key, count);
+            await restoreAiAttempt(item);
+            if (count > AI_MAX_ATTEMPTS) deferred.add(item.url);
+          }
+          continue;
+        }
         if (!allowedUrl(item.url, fresh.settings)) {
           await removeItem(item, "skipped-rule", "rule");
           continue;

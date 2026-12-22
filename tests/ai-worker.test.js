@@ -243,4 +243,62 @@ test("AI gate applies to manual and automatic sends, fails closed without blocki
   assert.deepEqual(await message({ type: "pageReady", sourceUrl: excluded, title: "PRIVATE" },
     { ...sender, url: excluded }), { collectOutlinks: false });
   assert.equal(state.queue.length, 3);
+
+  // Late page title arrival during a healthy AI check must re-evaluate immediately without burning retries.
+  reset();
+  archiveStatus = 200;
+  let titleCheckCalls = 0;
+  aiHandler = async (body) => {
+    titleCheckCalls++;
+    const data = JSON.parse(body.messages[1].content);
+    if (titleCheckCalls === 1) {
+      assert.equal(data.title, "");
+      state.queue[0].title = "Loaded Public Title";
+    } else {
+      assert.equal(data.title, "Loaded Public Title");
+    }
+    return { done: true, message: { content: '{"status":"safe","category":"none"}' } };
+  };
+  await enqueue("https://example.com/late-title", "");
+  await processQueue();
+  assert.equal(titleCheckCalls, 2);
+  assert.equal(saves().length, 1);
+  assert.equal(state.queue.length, 0);
+
+  // Changing AI model/config mid-flight must reset attempt state so the new config evaluates immediately.
+  reset();
+  let configCheckCalls = 0;
+  aiHandler = async (body) => {
+    configCheckCalls++;
+    if (configCheckCalls === 1) {
+      state.settings.aiCheckModel = "updated-model:7b";
+      throw new Error("old model unavailable");
+    }
+    assert.equal(body.model, "updated-model:7b");
+    return { done: true, message: { content: '{"status":"safe","category":"none"}' } };
+  };
+  await enqueue("https://example.com/model-switched", "Title");
+  await processQueue();
+  assert.equal(configCheckCalls, 2);
+  assert.equal(saves().length, 1);
+  assert.equal(state.queue.length, 0);
+
+  // Pausing while a healthy AI verdict is in flight must not stall resumption by 60 seconds.
+  reset();
+  let pauseCalls = 0;
+  aiHandler = async () => {
+    pauseCalls++;
+    if (pauseCalls === 1) state.settings.enabled = false;
+    return { done: true, message: { content: '{"status":"safe","category":"none"}' } };
+  };
+  await enqueue("https://example.com/pause-resume", "Title");
+  await processQueue();
+  assert.equal(saves().length, 0);
+  assert.equal(state.queue[0].aiTries, undefined);
+  assert.equal(state.queue[0].aiRetryAt, undefined);
+  state.settings.enabled = true;
+  await processQueue();
+  assert.equal(pauseCalls, 2);
+  assert.equal(saves().length, 1);
+  assert.equal(state.queue.length, 0);
 });
