@@ -1,6 +1,6 @@
 // Register MV3 listeners synchronously at module evaluation.
 import { getState, setState } from "./shared/storage.js";
-import { enqueue, attachPageTitle, enqueueOutlinks, processQueue } from "./background/queue.js";
+import { enqueue, attachPageTitle, enqueueOutlinks, processQueue, clearState } from "./background/queue.js";
 
 import { canCollectOutlinks } from "./shared/outlinks.js";
 
@@ -8,6 +8,19 @@ import { canCollectOutlinks } from "./shared/outlinks.js";
 function sourceFromMessage(msg, sender) {
   if (sender.frameId !== 0 || !Number.isInteger(sender.tab?.id)) return null;
   return typeof sender.url === "string" && sender.url === msg.sourceUrl ? sender.url : null;
+}
+
+function isExtensionSender(sender) {
+  if (chrome.runtime?.id && sender?.id !== undefined && sender.id !== chrome.runtime.id) {
+    return false;
+  }
+  if (typeof sender?.url === "string") {
+    if (typeof chrome.runtime?.getURL !== "function") return false;
+    const rawOrigin = chrome.runtime.getURL("");
+    const origin = rawOrigin.endsWith("/") ? rawOrigin : rawOrigin + "/";
+    return sender.url.startsWith(origin);
+  }
+  return !sender?.tab;
 }
 
 async function enqueueNavigation(details) {
@@ -58,6 +71,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // Explicit clicks bypass saved-history dedupe, never rules or AI checks.
     enqueue(msg.url, typeof msg.title === "string" ? msg.title : "", true)
       .then(sendResponse).catch(() => sendResponse({ ok: false, reason: "queue error" }));
+    return true;
+  }
+  if (msg?.type === "clearState") {
+    if (!isExtensionSender(sender)) {
+      sendResponse({ ok: false });
+      return false;
+    }
+    clearState()
+      .then(() => sendResponse({ ok: true }))
+      .catch(() => sendResponse({ ok: false }));
     return true;
   }
   if (msg?.type === "processQueue") processQueue();

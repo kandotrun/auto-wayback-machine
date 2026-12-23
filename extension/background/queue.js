@@ -80,6 +80,29 @@ async function removeItem(item, status, category) {
   });
 }
 
+export async function clearState() {
+  await mutateState(() => ({
+    savedMap: {}, log: [], queue: [], backoffUntil: 0,
+    stats: { submitted: 0, skipped: 0, failed: 0 },
+  }));
+  chrome.action.setBadgeText({ text: "" });
+}
+
+function applyRestoreAiAttempt(pending, item, { reset = false } = {}) {
+  if (reset || !(item.aiTries > 0)) delete pending.aiTries;
+  else pending.aiTries = item.aiTries;
+  delete pending.aiRetryAt;
+}
+
+async function restoreAiAttempt(item, options) {
+  await mutateState(({ queue }) => {
+    const pending = queue.find((q) => sameItem(q, item));
+    if (!pending) return;
+    applyRestoreAiAttempt(pending, item, options);
+    return { queue };
+  });
+}
+
 export function processQueue() {
   if (!processing) {
     processing = drainQueue().finally(() => { processing = null; });
@@ -89,6 +112,14 @@ export function processQueue() {
 
 async function drainQueue() {
   const deferred = new Set();
+  const titleRechecks = new Map();
+  const configRechecks = new Map();
+  const recordRecheck = (counts, item) => {
+    const key = `${item.url}\0${item.queuedAt}`;
+    const count = (counts.get(key) || 0) + 1;
+    counts.set(key, count);
+    if (count > AI_MAX_ATTEMPTS) deferred.add(item.url);
+  };
   try {
     while (true) {
       const state = await getState();
@@ -117,7 +148,11 @@ async function drainQueue() {
       // Probe results can become stale if settings change while awaiting the endpoint.
       const plannedConfig = aiConfig(fresh.settings);
       const afterProbe = await getState();
-      if (plannedConfig !== aiConfig(afterProbe.settings)) continue;
+      if (plannedConfig !== aiConfig(afterProbe.settings)) {
+        if (!afterProbe.settings.enabled) break;
+        recordRecheck(configRechecks, item);
+        continue;
+      }
       if (!afterProbe.settings.enabled) break;
       fresh = afterProbe;
       item = fresh.queue.find((q) => sameItem(q, item));
@@ -149,10 +184,24 @@ async function drainQueue() {
         fresh = await getState();
         const pending = fresh.queue.find((q) => sameItem(q, item));
         if (!pending) continue;
-        if ((pending.title || "") !== (item.title || "")) continue;
-        if (!fresh.settings.enabled) break;
-        // A setting change invalidates the decision; re-evaluate before any send.
-        if (aiConfig(checkedSettings) !== aiConfig(fresh.settings)) continue;
+        // A setting change invalidates the decision; reset attempts so the new config runs promptly.
+        if (aiConfig(checkedSettings) !== aiConfig(fresh.settings)) {
+          await restoreAiAttempt(item, { reset: true });
+          if (!fresh.settings.enabled) break;
+          recordRecheck(configRechecks, item);
+          continue;
+        }
+        if (!fresh.settings.enabled) {
+          if (result.status !== "unavailable") await restoreAiAttempt(item);
+          break;
+        }
+        if ((pending.title || "") !== (item.title || "")) {
+          if (result.status !== "unavailable") {
+            await restoreAiAttempt(item);
+            recordRecheck(titleRechecks, item);
+          }
+          continue;
+        }
         if (!allowedUrl(item.url, fresh.settings)) {
           await removeItem(item, "skipped-rule", "rule");
           continue;
@@ -179,18 +228,42 @@ async function drainQueue() {
 
       // A successful AI decision is not cached for later Wayback retries.
       let maySend = false;
+      let configChanged = false;
+      let titleChanged = false;
       await mutateState(({ queue, settings }) => {
         const pending = queue.find((q) => sameItem(q, item));
-        if (!pending || !settings.enabled || !allowedUrl(item.url, settings)) return;
-        if (plannedConfig !== aiConfig(settings)) return;
-        if (useAi && (approvedConfig !== aiConfig(settings)
-            || approvedTitle !== (pending.title || ""))) return;
+        if (!pending) return;
+        const nextConfig = aiConfig(settings);
+        if (plannedConfig !== nextConfig || (useAi && approvedConfig !== nextConfig)) {
+          configChanged = true;
+          if (useAi) {
+            applyRestoreAiAttempt(pending, item, { reset: true });
+            return { queue };
+          }
+          return;
+        }
+        if (!settings.enabled || !allowedUrl(item.url, settings)) {
+          if (useAi) {
+            applyRestoreAiAttempt(pending, item);
+            return { queue };
+          }
+          return;
+        }
+        if (useAi && approvedTitle !== (pending.title || "")) {
+          titleChanged = true;
+          applyRestoreAiAttempt(pending, item);
+          return { queue };
+        }
         maySend = true;
         delete pending.aiTries;
         delete pending.aiRetryAt;
         return { queue };
       });
-      if (!maySend) continue;
+      if (!maySend) {
+        if (configChanged) recordRecheck(configRechecks, item);
+        else if (titleChanged) recordRecheck(titleRechecks, item);
+        continue;
+      }
       lastSentAt = Date.now();
       try {
         const { status } = await saveOne(item.url);

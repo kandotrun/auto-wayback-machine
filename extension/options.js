@@ -1,7 +1,7 @@
 import { aiEndpoint, aiMode } from "./shared/ai-check.js";
 import { DEFAULT_SETTINGS } from "./shared/settings.js";
 import { outlinksLimit } from "./shared/outlinks.js";
-import { getSettings, updateSettings, setState, requestProcessing } from "./shared/storage.js";
+import { getSettings, updateSettings, requestProcessing, requestClearState } from "./shared/storage.js";
 
 const $ = (id) => document.getElementById(id);
 const lines = (v) => v.split("\n").map((s) => s.trim()).filter(Boolean);
@@ -84,11 +84,13 @@ $("save").addEventListener("click", async () => {
 });
 
 $("clear").addEventListener("click", async () => {
-  await setState({
-    savedMap: {}, log: [], queue: [], backoffUntil: 0,
-    stats: { submitted: 0, skipped: 0, failed: 0 },
-  });
-  $("saved").textContent = "クリアしました";
+  try {
+    const res = await requestClearState();
+    if (!res?.ok) throw new Error("clear failed");
+    $("saved").textContent = "クリアしました";
+  } catch {
+    $("saved").textContent = "クリアに失敗しました";
+  }
 });
 
 load();

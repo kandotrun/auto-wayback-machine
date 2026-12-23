@@ -34,6 +34,10 @@ export function requestProcessing() {
   return chrome.runtime.sendMessage({ type: "processQueue" });
 }
 
+export function requestClearState() {
+  return chrome.runtime.sendMessage({ type: "clearState" });
+}
+
 // Serialize worker-side read/modify/write operations; never hold this across fetch.
 let mutationChain = Promise.resolve();
 export function mutateState(transform) {
