@@ -80,6 +80,14 @@ async function removeItem(item, status, category) {
   });
 }
 
+export async function clearState() {
+  await mutateState(() => ({
+    savedMap: {}, log: [], queue: [], backoffUntil: 0,
+    stats: { submitted: 0, skipped: 0, failed: 0 },
+  }));
+  chrome.action.setBadgeText({ text: "" });
+}
+
 async function restoreAiAttempt(item, { reset = false } = {}) {
   await mutateState(({ queue }) => {
     const pending = queue.find((q) => sameItem(q, item));
@@ -101,6 +109,13 @@ export function processQueue() {
 async function drainQueue() {
   const deferred = new Set();
   const titleRechecks = new Map();
+  const configRechecks = new Map();
+  const recordRecheck = (counts, item) => {
+    const key = `${item.url}\0${item.queuedAt}`;
+    const count = (counts.get(key) || 0) + 1;
+    counts.set(key, count);
+    if (count > AI_MAX_ATTEMPTS) deferred.add(item.url);
+  };
   try {
     while (true) {
       const state = await getState();
@@ -129,7 +144,11 @@ async function drainQueue() {
       // Probe results can become stale if settings change while awaiting the endpoint.
       const plannedConfig = aiConfig(fresh.settings);
       const afterProbe = await getState();
-      if (plannedConfig !== aiConfig(afterProbe.settings)) continue;
+      if (plannedConfig !== aiConfig(afterProbe.settings)) {
+        if (!afterProbe.settings.enabled) break;
+        recordRecheck(configRechecks, item);
+        continue;
+      }
       if (!afterProbe.settings.enabled) break;
       fresh = afterProbe;
       item = fresh.queue.find((q) => sameItem(q, item));
@@ -165,6 +184,7 @@ async function drainQueue() {
         if (aiConfig(checkedSettings) !== aiConfig(fresh.settings)) {
           await restoreAiAttempt(item, { reset: true });
           if (!fresh.settings.enabled) break;
+          recordRecheck(configRechecks, item);
           continue;
         }
         if (!fresh.settings.enabled) {
@@ -173,11 +193,8 @@ async function drainQueue() {
         }
         if ((pending.title || "") !== (item.title || "")) {
           if (result.status !== "unavailable") {
-            const key = `${item.url}\0${item.queuedAt}`;
-            const count = (titleRechecks.get(key) || 0) + 1;
-            titleRechecks.set(key, count);
             await restoreAiAttempt(item);
-            if (count > AI_MAX_ATTEMPTS) deferred.add(item.url);
+            recordRecheck(titleRechecks, item);
           }
           continue;
         }
@@ -207,10 +224,11 @@ async function drainQueue() {
 
       // A successful AI decision is not cached for later Wayback retries.
       let maySend = false;
+      let configChanged = false;
       await mutateState(({ queue, settings }) => {
         const pending = queue.find((q) => sameItem(q, item));
         if (!pending || !settings.enabled || !allowedUrl(item.url, settings)) return;
-        if (plannedConfig !== aiConfig(settings)) return;
+        if (plannedConfig !== aiConfig(settings)) { configChanged = true; return; }
         if (useAi && (approvedConfig !== aiConfig(settings)
             || approvedTitle !== (pending.title || ""))) return;
         maySend = true;
@@ -218,7 +236,10 @@ async function drainQueue() {
         delete pending.aiRetryAt;
         return { queue };
       });
-      if (!maySend) continue;
+      if (!maySend) {
+        if (configChanged) recordRecheck(configRechecks, item);
+        continue;
+      }
       lastSentAt = Date.now();
       try {
         const { status } = await saveOne(item.url);

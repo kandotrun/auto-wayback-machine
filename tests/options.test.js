@@ -14,17 +14,26 @@ test("settings defaults, AI endpoint permission denial/grant and persisted opt-i
   let state = { settings: { enabled: false, existing: "keep" } };
   let granted = false;
   let onStorageSet = null;
+  let storageSetCount = 0;
+  let clearResult = { ok: true };
   const origins = [];
+  const messages = [];
   globalThis.chrome = {
     storage: { local: {
       async get() { return structuredClone(state); },
       async set(patch) {
+        storageSetCount++;
         if (onStorageSet) await onStorageSet();
         Object.assign(state, structuredClone(patch));
       },
     } },
     permissions: { async request(request) { origins.push(request); return granted; } },
-    runtime: { sendMessage() {} },
+    runtime: {
+      async sendMessage(msg) {
+        messages.push(msg);
+        if (msg?.type === "clearState") return clearResult;
+      },
+    },
   };
   t.mock.method(globalThis, "setTimeout", () => 1);
   t.after(() => {
@@ -99,4 +108,15 @@ test("settings defaults, AI endpoint permission denial/grant and persisted opt-i
   onStorageSet = null;
   assert.equal(state.settings.minIntervalSec, 8);
   assert.equal($("minIntervalSec").value, "");
+
+  // Clearing state delegates to background mutateState via message rather than writing storage directly.
+  const setsBeforeClear = storageSetCount;
+  await $("clear").click();
+  assert.equal(storageSetCount, setsBeforeClear);
+  assert.deepEqual(messages.at(-1), { type: "clearState" });
+  assert.equal($("saved").textContent, "クリアしました");
+
+  clearResult = { ok: false };
+  await $("clear").click();
+  assert.equal($("saved").textContent, "クリアに失敗しました");
 });

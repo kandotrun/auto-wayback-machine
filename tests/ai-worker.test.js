@@ -31,7 +31,11 @@ test("AI gate applies to manual and automatic sends, fails closed without blocki
     } },
     webNavigation: { onCompleted: event("completed"), onHistoryStateUpdated: event("history") },
     alarms: { onAlarm: event("alarm"), create(...args) { alarms.push(args); } },
-    runtime: { onInstalled: event("installed"), onStartup: event("startup"), onMessage: event("message") },
+    runtime: {
+      id: "test-id",
+      getURL(path = "") { return "chrome-extension://test-id/" + path; },
+      onInstalled: event("installed"), onStartup: event("startup"), onMessage: event("message"),
+    },
     action: { setBadgeText() {}, setBadgeBackgroundColor() {} },
     tabs: { async get() { return { url: "https://example.com/visited", title: "Visited title" }; } },
   };
@@ -300,5 +304,93 @@ test("AI gate applies to manual and automatic sends, fails closed without blocki
   await processQueue();
   assert.equal(pauseCalls, 2);
   assert.equal(saves().length, 1);
+  assert.equal(state.queue.length, 0);
+
+  // Clearing state via background clearState while restoreAiAttempt is mid-read inside mutateState
+  // must serialize via mutationChain and never resurrect cleared queue items.
+  reset();
+  let clearPromise = null;
+  let clearRaceGetsRemaining = 0;
+  const origStorageGet = globalThis.chrome.storage.local.get;
+  globalThis.chrome.storage.local.get = async (keys) => {
+    const result = await origStorageGet(keys);
+    if (clearRaceGetsRemaining > 0) {
+      clearRaceGetsRemaining--;
+      if (clearRaceGetsRemaining === 0) {
+        // Trigger clearState on the 2nd get after aiHandler (inside restoreAiAttempt's mutateState)
+        // after restoreAiAttempt has already read the pre-clear queue.
+        clearPromise = message(
+          { type: "clearState" },
+          { id: "test-id", url: "chrome-extension://test-id/options.html", tab: { id: 9 } },
+        );
+        for (let i = 0; i < 5; i++) await Promise.resolve();
+      }
+    }
+    return result;
+  };
+  try {
+    aiHandler = async () => {
+      state.settings.aiCheckModel = "switched-during-clear:7b";
+      clearRaceGetsRemaining = 2; // 1st: post-AI getState(), 2nd: restoreAiAttempt mutateState getState()
+      return { done: true, message: { content: '{"status":"safe","category":"none"}' } };
+    };
+    await enqueue("https://example.com/clear-race-1", "First");
+    await enqueue("https://example.com/clear-race-2", "Second");
+    await processQueue();
+  } finally {
+    globalThis.chrome.storage.local.get = origStorageGet;
+  }
+  assert.equal(clearRaceGetsRemaining, 0);
+  assert.ok(clearPromise);
+  assert.deepEqual(await clearPromise, { ok: true });
+  assert.equal(state.queue.length, 0);
+  assert.equal(saves().length, 0);
+
+  // Content scripts, URL-less tab senders, and foreign extensions must be rejected from clearing state.
+  reset();
+  await enqueue("https://example.com/keep-after-content-msg", "Keep");
+  for (const badSender of [
+    { id: "test-id", tab: { id: 1 }, url: "https://evil.example/" },
+    { id: "test-id", tab: { id: 1 } },
+    { id: "other-id", url: "chrome-extension://other-id/options.html" },
+  ]) {
+    const rejectedClear = await new Promise((resolve) => {
+      assert.equal(listeners.message({ type: "clearState" }, badSender, resolve), false);
+    });
+    assert.deepEqual(rejectedClear, { ok: false });
+  }
+  assert.equal(state.queue.length, 1);
+
+  // Continuous mid-flight AI config changes must be bounded per drain pass so later items are not starved,
+  // while the deferred item recovers normally once settings stabilize.
+  reset();
+  let churnChecks = 0;
+  let churnActive = true;
+  aiHandler = async (body) => {
+    const data = JSON.parse(body.messages[1].content);
+    if (data.url.endsWith("/churn-a") && churnActive) {
+      churnChecks++;
+      state.settings.aiCheckModel = `churn-model-${churnChecks}:7b`;
+      return { done: true, message: { content: '{"status":"safe","category":"none"}' } };
+    }
+    return { done: true, message: { content: '{"status":"safe","category":"none"}' } };
+  };
+  state.queue = [
+    { url: "https://example.com/churn-a", title: "A", queuedAt: now, tries: 0 },
+    { url: "https://example.com/churn-b", title: "B", queuedAt: now, tries: 0 },
+  ];
+  await processQueue();
+  assert.equal(churnChecks, 4); // Initial check + AI_MAX_ATTEMPTS immediate re-evaluations, then deferred
+  assert.equal(saves().length, 1);
+  assert.ok(saves()[0].url.endsWith("/churn-b"));
+  assert.equal(state.queue.length, 1);
+  assert.equal(state.queue[0].url, "https://example.com/churn-a");
+  assert.equal(state.queue[0].aiTries, undefined);
+  assert.equal(state.queue[0].aiRetryAt, undefined);
+
+  churnActive = false;
+  await processQueue();
+  assert.equal(saves().length, 2);
+  assert.ok(saves()[1].url.endsWith("/churn-a"));
   assert.equal(state.queue.length, 0);
 });
