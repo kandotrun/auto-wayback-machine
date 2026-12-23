@@ -393,4 +393,104 @@ test("AI gate applies to manual and automatic sends, fails closed without blocki
   assert.equal(saves().length, 2);
   assert.ok(saves()[1].url.endsWith("/churn-a"));
   assert.equal(state.queue.length, 0);
+
+  // Title, AI config, and pause changes arriving between the post-AI getState() and the final
+  // maySend mutateState() must restore/reset healthy attempt state instead of stalling or holding.
+  reset();
+  let gateHook = null;
+  let gateGetsRemaining = 0;
+  const origGateStorageGet = globalThis.chrome.storage.local.get;
+  globalThis.chrome.storage.local.get = async (keys) => {
+    if (gateGetsRemaining > 0) {
+      gateGetsRemaining--;
+      if (gateGetsRemaining === 0 && gateHook) {
+        const fn = gateHook;
+        gateHook = null;
+        fn();
+      }
+    }
+    return origGateStorageGet(keys);
+  };
+  try {
+    // 1. Final-gate title churn restores prior aiTries, avoids 60s stall / false held-ai-unavailable,
+    // bounds rechecks via titleRechecks so later items submit, and recovers once titles stabilize.
+    let gateTitleChanges = 0;
+    let gateTitleChurnActive = true;
+    aiHandler = async (body) => {
+      const data = JSON.parse(body.messages[1].content);
+      if (data.url.endsWith("/gate-title-a") && gateTitleChurnActive) {
+        gateGetsRemaining = 2; // 1st: post-AI getState(), 2nd: final maySend mutateState()
+        gateHook = () => {
+          gateTitleChanges++;
+          state.queue[0].title = `Gate Title ${gateTitleChanges}`;
+        };
+      }
+      return { done: true, message: { content: '{"status":"safe","category":"none"}' } };
+    };
+    state.queue = [
+      { url: "https://example.com/gate-title-a", title: "Gate Title 0", queuedAt: now,
+        tries: 0, aiTries: 1, aiRetryAt: now - 1 },
+      { url: "https://example.com/gate-title-b", title: "B", queuedAt: now, tries: 0 },
+    ];
+    await processQueue();
+    assert.equal(gateTitleChanges, 4);
+    assert.equal(saves().length, 1);
+    assert.ok(saves()[0].url.endsWith("/gate-title-b"));
+    assert.equal(state.queue.length, 1);
+    assert.equal(state.queue[0].url, "https://example.com/gate-title-a");
+    assert.equal(state.queue[0].aiTries, 1);
+    assert.equal(state.queue[0].aiRetryAt, undefined);
+    gateTitleChurnActive = false;
+    await processQueue();
+    assert.equal(saves().length, 2);
+    assert.ok(saves()[1].url.endsWith("/gate-title-a"));
+    assert.equal(state.queue.length, 0);
+
+    // 2. Final-gate AI config change resets prior aiTries/aiRetryAt so the new model runs immediately.
+    reset();
+    let gateConfigChecks = 0;
+    aiHandler = async (body) => {
+      gateConfigChecks++;
+      if (gateConfigChecks === 1) {
+        gateGetsRemaining = 2;
+        gateHook = () => { state.settings.aiCheckModel = "gate-switched:7b"; };
+      } else {
+        assert.equal(body.model, "gate-switched:7b");
+      }
+      return { done: true, message: { content: '{"status":"safe","category":"none"}' } };
+    };
+    state.queue = [
+      { url: "https://example.com/gate-config", title: "C", queuedAt: now,
+        tries: 0, aiTries: 2, aiRetryAt: now - 1 },
+    ];
+    await processQueue();
+    assert.equal(gateConfigChecks, 2);
+    assert.equal(saves().length, 1);
+    assert.equal(state.queue.length, 0);
+
+    // 3. Final-gate pause restores aiTries/aiRetryAt so resuming submits immediately without stalling.
+    reset();
+    let gatePauseChecks = 0;
+    aiHandler = async () => {
+      gatePauseChecks++;
+      if (gatePauseChecks === 1) {
+        gateGetsRemaining = 2;
+        gateHook = () => { state.settings.enabled = false; };
+      }
+      return { done: true, message: { content: '{"status":"safe","category":"none"}' } };
+    };
+    await enqueue("https://example.com/gate-pause", "P");
+    await processQueue();
+    assert.equal(saves().length, 0);
+    assert.equal(state.queue.length, 1);
+    assert.equal(state.queue[0].aiTries, undefined);
+    assert.equal(state.queue[0].aiRetryAt, undefined);
+    state.settings.enabled = true;
+    await processQueue();
+    assert.equal(gatePauseChecks, 2);
+    assert.equal(saves().length, 1);
+    assert.equal(state.queue.length, 0);
+  } finally {
+    globalThis.chrome.storage.local.get = origGateStorageGet;
+  }
 });
